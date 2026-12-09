@@ -1,13 +1,12 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, doc, getDoc, collection, onSnapshot, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, getDoc, getDocs, collection, onSnapshot, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig, USERS } from "./config.js";
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
 
-export function todayKey() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+export function todayKey(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
 }
 
 export async function checkUserCode(code) {
@@ -22,9 +21,14 @@ export async function checkUserCode(code) {
   }
 }
 
-export async function saveStatus(code, userData, status) {
-  await setDoc(doc(db, "attendance", todayKey(), "marks", code), {
-    status, name: userData.name, idx: userData.idx, updatedAt: serverTimestamp()
+// Сохраняем массив пропущенных пар (например, [1, 3])
+export async function saveStatus(code, userData, absentPairs) {
+  const dateStr = todayKey();
+  await setDoc(doc(db, "attendance", dateStr, "marks", code), {
+    absent: absentPairs,
+    name: userData.name,
+    idx: userData.idx,
+    updatedAt: serverTimestamp()
   }, { merge: true });
 }
 
@@ -52,4 +56,25 @@ export async function getScheduleFromDB() {
 
 export async function saveScheduleToDB(scheduleData) {
   await setDoc(doc(db, "settings", "schedule"), { week: scheduleData });
+}
+
+// --- Загрузка данных для календаря (все дни месяца) ---
+export async function fetchMonthAttendance(year, month) {
+  const result = {};
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  
+  const promises = [];
+  for (let day = 1; day <= daysInMonth; day++) {
+    const d = new Date(year, month, day);
+    const key = todayKey(d);
+    promises.push(
+      getDocs(collection(db, "attendance", key, "marks")).then(snap => {
+        const marks = {};
+        snap.forEach(doc => marks[doc.id] = doc.data());
+        if (Object.keys(marks).length > 0) result[key] = marks;
+      }).catch(() => {})
+    );
+  }
+  await Promise.all(promises);
+  return result;
 }

@@ -1,5 +1,5 @@
-import { USERS, PAIRS, SCHEDULE, STATUS_LABEL, STATUS_CLASS } from "./config.js";
-import { checkUserCode, saveStatus, subscribeToMarks, getScheduleFromDB, saveScheduleToDB } from "./firebase.js";
+import { USERS, PAIRS, SCHEDULE } from "./config.js";
+import { checkUserCode, saveStatus, subscribeToMarks, getScheduleFromDB, saveScheduleToDB, fetchMonthAttendance, todayKey } from "./firebase.js";
 
 let current = null; 
 let marksCache = {}; 
@@ -27,28 +27,38 @@ function drawAttendance() {
 
   box.innerHTML = sortedUsers.map(([code, u]) => {
     const m = marksCache[code];
-    const st = m?.status || null;
-    const label = st ? STATUS_LABEL[st] : "Не отмечен";
-    const cls = st ? STATUS_CLASS[st] : "s-none";
+    const absent = m?.absent || [];
+    
+    let statusText = "Все пары";
+    let cls = "s-present";
+    if (absent.length > 0) {
+      statusText = `Пропуск: ${absent.join(", ")} пара`;
+      cls = "s-absent";
+    }
+
     const canEdit = current && ((current.role === "student" && current.code === code) || current.role === "admin");
+    
     const control = canEdit
-      ? `<select data-code="${code}">${Object.entries(STATUS_LABEL).map(([v, l]) =>
-          `<option value="${v}" ${v === st ? "selected" : ""}>${l}</option>`).join("")}</select>`
-      : `<span class="status-pill ${cls}">${label}</span>`;
+      ? `<button class="btn-ghost" style="padding:4px 8px;font-size:12px" onclick="editAbsent('${code}')">Изменить</button>`
+      : `<span class="status-pill ${cls}">${statusText}</span>`;
+      
     return `<div class="att-row"><div class="att-name">${u.idx}. ${esc(u.name)}</div>${control}</div>`;
   }).join("");
+}
 
-  box.querySelectorAll("select[data-code]").forEach(sel => {
-    sel.addEventListener("change", async () => {
-      const code = sel.dataset.code;
-      const status = sel.value;
-      if (current.role === "student" && current.code !== code) { toast("Только свой статус"); return; }
-      try {
-        await saveStatus(code, USERS[code], status);
-        toast("Сохранено");
-      } catch (e) { console.error(e); toast("Ошибка сохранения"); }
-    });
-  });
+function renderMyAbsentCheckboxes() {
+  const box = document.getElementById("myAbsentCheckboxes");
+  if (!current) return;
+  
+  const m = marksCache[current.code];
+  const absent = m?.absent || [];
+  
+  box.innerHTML = PAIRS.map(p => `
+    <label class="absent-check">
+      <input type="checkbox" value="${p.n}" ${absent.includes(p.n) ? "checked" : ""}>
+      ${p.n} пара
+    </label>
+  `).join("");
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -59,6 +69,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   unsub = subscribeToMarks(marks => {
     marksCache = marks;
     drawAttendance();
+    if (current && current.role === "student") renderMyAbsentCheckboxes();
   });
 });
 
@@ -81,8 +92,7 @@ window.login = async function() {
   
   if (u.role === "student") {
     document.getElementById("myStatusBlock").classList.remove("hidden");
-    const m = marksCache[code];
-    if (m) document.getElementById("myStatus").value = m.status || "present";
+    renderMyAbsentCheckboxes();
   }
   
   if (u.role === "admin") {
@@ -105,16 +115,38 @@ window.logout = function() {
 
 window.saveMyStatus = async function() {
   if (!current || current.role !== "student") return;
-  const status = document.getElementById("myStatus").value;
   const msg = document.getElementById("myStatusMsg");
+  
+  const absentPairs = [];
+  document.querySelectorAll("#myAbsentCheckboxes input:checked").forEach(inp => {
+    absentPairs.push(Number(inp.value));
+  });
+  
   try {
-    await saveStatus(current.code, current, status);
-    msg.textContent = "Сохранено: " + STATUS_LABEL[status];
-    toast("Отметка сохранена");
+    await saveStatus(current.code, current, absentPairs);
+    msg.textContent = "Сохранено";
+    toast("Отметки сохранены");
   } catch (e) { console.error(e); msg.textContent = "Ошибка сохранения"; }
 };
 
-// === РЕДАКТОР РАСПИСАНИЯ ===
+window.editAbsent = async function(code) {
+  const m = marksCache[code];
+  const absent = m?.absent || [];
+  
+  const input = prompt(`Введите номера пропущенных пар через запятую (например: 1, 3)\nОставьте пустым, если пропусков нет.`);
+  if (input === null) return;
+  
+  const arr = input.split(",")
+    .map(s => Number(s.trim()))
+    .filter(n => !isNaN(n) && n >= 1 && n <= 6);
+    
+  try {
+    const user = USERS[code] || { name: "Неизвестный", idx: 99 };
+    await saveStatus(code, user, arr);
+    toast("Сохранено");
+  } catch (e) { console.error(e); toast("Ошибка сохранения"); }
+};
+
 window.openScheduleEditor = function() {
   const form = document.getElementById("scheduleEditForm");
   form.innerHTML = PAIRS.map(p => `
@@ -152,8 +184,88 @@ window.saveSchedule = async function() {
     renderSchedule();
     closeScheduleEditor();
     toast("Расписание обновлено");
-  } catch (e) {
-    console.error(e);
-    toast("Ошибка сохранения расписания");
+  } catch (e) { console.error(e); toast("Ошибка сохранения расписания"); }
+};
+
+// === КАЛЕНДАРЬ ===
+let calYear = new Date().getFullYear();
+let calMonth = new Date().getMonth();
+let calData = {};
+
+window.openCalendar = async function() {
+  document.getElementById("calendarModal").classList.remove("hidden");
+  document.getElementById("calendarDayDetails").classList.add("hidden");
+  await loadCalendarMonth();
+};
+
+window.closeCalendar = function() {
+  document.getElementById("calendarModal").classList.add("hidden");
+};
+
+async function loadCalendarMonth() {
+  document.getElementById("calendarTitle").textContent = 
+    new Date(calYear, calMonth).toLocaleString('ru', { month: 'long', year: 'numeric' });
+    
+  document.getElementById("calendarDays").innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:20px">Загрузка...</div>';
+  
+  calData = await fetchMonthAttendance(calYear, calMonth);
+  
+  const firstDay = new Date(calYear, calMonth, 1).getDay();
+  const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+  const startOffset = firstDay === 0 ? 6 : firstDay - 1;
+  
+  let html = "";
+  for (let i = 0; i < startOffset; i++) html += '<div class="cal-day empty"></div>';
+  
+  const today = todayKey();
+  
+  for (let day = 1; day <= daysInMonth; day++) {
+    const d = new Date(calYear, calMonth, day);
+    const key = todayKey(d);
+    const hasAbsent = calData[key] && Object.values(calData[key]).some(m => (m.absent || []).length > 0);
+    
+    let cls = "cal-day";
+    if (hasAbsent) cls += " has-absent";
+    if (key === today) cls += " today";
+    
+    html += `<div class="${cls}" onclick="selectCalDay('${key}')">${day}</div>`;
   }
+  
+  document.getElementById("calendarDays").innerHTML = html;
+}
+
+window.selectCalDay = function(dateKey) {
+  const details = document.getElementById("calendarDayDetails");
+  const list = document.getElementById("detailsList");
+  
+  document.getElementById("detailsDate").textContent = dateKey;
+  details.classList.remove("hidden");
+  
+  const dayData = calData[dateKey];
+  if (!dayData || Object.keys(dayData).length === 0) {
+    list.innerHTML = '<div class="muted">Нет отметок за этот день.</div>';
+    return;
+  }
+  
+  let html = "";
+  Object.entries(dayData).forEach(([code, m]) => {
+    const u = USERS[code] || { name: "Неизвестный", idx: 99 };
+    const absent = m.absent || [];
+    
+    let text = "Все пары";
+    if (absent.length > 0) {
+      text = `Пропустил: ${absent.join(", ")} пара`;
+    }
+    
+    html += `
+      <div class="detail-row">
+        <div>
+          <div>${u.idx}. ${esc(u.name)}</div>
+          <div class="detail-subject">${esc(text)}</div>
+        </div>
+      </div>
+    `;
+  });
+  
+  list.innerHTML = html;
 };

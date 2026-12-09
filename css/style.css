@@ -37,10 +37,32 @@ table.schedule tbody th { background: var(--card2); white-space: nowrap; font-we
 .status-pill { font-size: 12px; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
 .s-present { background: rgba(56,193,114,.15); color: var(--ok); }
 .s-absent { background: rgba(255,92,92,.15); color: var(--bad); }
-.s-late { background: rgba(245,166,35,.15); color: var(--warn); }
-.s-excused { background: rgba(78,161,255,.15); color: var(--accent); }
-.s-none { background: rgba(148,163,177,.15); color: var(--muted); }
 .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(78,161,255,.15); color: var(--accent); }
 .hidden { display: none !important; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #222a33; color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; opacity: 0; pointer-events: none; transition: .25s; z-index: 9999; max-width: 90vw; }
 #toast.show { opacity: 1; }
+
+/* Стили для чекбоксов пар */
+.absent-check {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--card2); border: 1px solid var(--line);
+  padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 13px;
+}
+.absent-check input { width: 16px; height: 16px; margin: 0; }
+
+/* Календарь */
+.cal-day {
+  padding: 8px 4px; border-radius: 8px; background: var(--card2);
+  border: 1px solid var(--line); cursor: pointer; font-size: 13px;
+}
+.cal-day:hover { background: var(--line); }
+.cal-day.empty { background: transparent; border: none; cursor: default; }
+.cal-day.has-absent { background: rgba(255,92,92,.15); border-color: var(--bad); color: var(--bad); font-weight: bold; }
+.cal-day.today { outline: 2px solid var(--accent); }
+
+.detail-row {
+  display: flex; justify-content: space-between; padding: 8px 0;
+  border-bottom: 1px solid var(--line); font-size: 14px;
+}
+.detail-row:last-child { border-bottom: none; }
+.detail-subject { color: var(--muted); font-size: 12px; }

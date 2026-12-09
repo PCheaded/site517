@@ -62,6 +62,3 @@ export const SCHEDULE = {
   5:["—","—","—","—","—","—"],
   6:["—","—","—","—","—","—"]
 };
-
-export const STATUS_LABEL = { present:"Присутствовал", absent:"Отсутствовал", late:"Опоздал", excused:"Уважительная причина" };
-export const STATUS_CLASS = { present:"s-present", absent:"s-absent", late:"s-late", excused:"s-excused" };

@@ -33,16 +33,9 @@
   </div>
   
   <div id="myStatusBlock" class="hidden" style="margin-top:12px">
-    <div class="muted" style="margin-bottom:6px">Ваш статус на сегодня</div>
-    <div class="row">
-      <select id="myStatus" style="flex:1">
-        <option value="present">Присутствовал</option>
-        <option value="absent">Отсутствовал</option>
-        <option value="late">Опоздал</option>
-        <option value="excused">Уважительная причина</option>
-      </select>
-      <button class="btn-primary" onclick="saveMyStatus()">Сохранить</button>
-    </div>
+    <div class="muted" style="margin-bottom:6px">Отметьте пары, которые вы пропустили (сегодня)</div>
+    <div id="myAbsentCheckboxes" class="row" style="gap:10px;margin-bottom:10px"></div>
+    <button class="btn-primary" onclick="saveMyStatus()">Сохранить</button>
     <p id="myStatusMsg" class="muted" style="margin:8px 0 0"></p>
   </div>
 </div>
@@ -61,11 +54,17 @@
 </div>
 <p class="muted">1) 8:30–10:00 · 2) 10:20–11:50 · 3) 12:10–13:40 · 4) 14:10–15:40 · 5) 16:00–17:30 · 6) 17:40–19:10</p>
 
-<!-- ТАБЕЛЬ -->
+<!-- ТАБЕЛЬ НА СЕГОДНЯ -->
 <h2>Табель посещаемости <span class="muted" style="font-weight:400">(сегодня)</span></h2>
 <div class="card"><div id="attendanceList" class="muted">Загрузка...</div></div>
 
-<!-- МОДАЛЬНОЕ ОКНО РЕДАКТИРОВАНИЯ -->
+<!-- КАЛЕНДАРЬ -->
+<div style="display:flex; justify-content:space-between; align-items:center; margin-top:20px;">
+  <h2>Посещаемость по дням</h2>
+  <button class="btn-ghost" onclick="openCalendar()" style="padding:6px 10px;min-height:32px;font-size:13px">📅 Календарь</button>
+</div>
+
+<!-- МОДАЛЬНОЕ ОКНО РЕДАКТИРОВАНИЯ РАСПИСАНИЯ -->
 <div id="scheduleModal" class="hidden" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:100;display:flex;justify-content:center;align-items:center;padding:14px;">
   <div class="card" style="width:100%;max-width:900px;max-height:90vh;overflow-y:auto;position:relative;">
     <h2 style="margin-top:0">Редактирование расписания</h2>
@@ -73,6 +72,23 @@
     <div class="row" style="margin-top:20px;justify-content:flex-end;position:sticky;bottom:-14px;background:var(--card);padding:14px 0;">
       <button class="btn-ghost" onclick="closeScheduleEditor()">Отмена</button>
       <button class="btn-primary" onclick="saveSchedule()">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<!-- МОДАЛЬНОЕ ОКНО КАЛЕНДАРЯ -->
+<div id="calendarModal" class="hidden" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:100;display:flex;justify-content:center;align-items:center;padding:14px;">
+  <div class="card" style="width:100%;max-width:900px;max-height:90vh;overflow-y:auto;position:relative;">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <h2 style="margin:0" id="calendarTitle">Календарь</h2>
+      <button class="btn-ghost" onclick="closeCalendar()">Закрыть</button>
+    </div>
+    
+    <div id="calendarDays" style="display:grid;grid-template-columns:repeat(7, 1fr);gap:4px;text-align:center;margin-bottom:16px;"></div>
+    
+    <div id="calendarDayDetails" class="hidden">
+      <h3 id="detailsDate"></h3>
+      <div id="detailsList"></div>
     </div>
   </div>
 </div>
