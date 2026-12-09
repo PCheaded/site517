@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1216">
+<title>517 группа</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<h1>517 группа</h1>
+<p class="muted">Расписание и табель посещаемости</p>
+
+<!-- Блок входа -->
+<div id="loginCard" class="card">
+  <h2 style="margin-top:0">Вход по коду</h2>
+  <div class="row">
+    <input id="codeInput" maxlength="4" placeholder="4 символа" autocomplete="off" style="text-transform:uppercase;flex:1;min-width:120px">
+    <button class="btn-primary" onclick="login()">Войти</button>
+  </div>
+  <p id="loginMsg" class="muted" style="margin:10px 0 0"></p>
+</div>
+
+<!-- Панель пользователя -->
+<div id="userCard" class="card hidden">
+  <div class="row" style="justify-content:space-between;align-items:center">
+    <div>
+      <div id="whoami" style="font-weight:600"></div>
+      <span id="roleBadge" class="badge">студент</span>
+    </div>
+    <button class="btn-ghost" onclick="logout()">Выйти</button>
+  </div>
+  
+  <div id="myStatusBlock" class="hidden" style="margin-top:12px">
+    <div class="muted" style="margin-bottom:6px">Ваш статус на сегодня</div>
+    <div class="row">
+      <select id="myStatus" style="flex:1">
+        <option value="present">Присутствовал</option>
+        <option value="absent">Отсутствовал</option>
+        <option value="late">Опоздал</option>
+        <option value="excused">Уважительная причина</option>
+      </select>
+      <button class="btn-primary" onclick="saveMyStatus()">Сохранить</button>
+    </div>
+    <p id="myStatusMsg" class="muted" style="margin:8px 0 0"></p>
+  </div>
+</div>
+
+<!-- Расписание -->
+<h2>Расписание на неделю</h2>
+<div class="scroll-x">
+  <table class="schedule" id="scheduleTable">
+    <thead><tr><th>Пара</th><th>Пн</th><th>Вт</th><th>Ср</th><th>Чт</th><th>Пт</th><th>Сб</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+<p class="muted">1) 8:30–10:00 · 2) 10:20–11:50 · 3) 12:10–13:40 · 4) 14:10–15:40 · 5) 16:00–17:30 · 6) 17:40–19:10</p>
+
+<!-- Табель -->
+<h2>Табель посещаемости <span class="muted" style="font-weight:400">(сегодня)</span>
+  <button class="btn-ghost" style="float:right;padding:6px 10px;min-height:32px;font-size:13px" onclick="loadMarks()">Обновить</button>
+</h2>
+<div class="card"><div id="attendanceList" class="muted">Загрузка...</div></div>
+
+<div id="toast"></div>
+
+<!-- Подключение скриптов -->
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
