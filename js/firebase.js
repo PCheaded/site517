@@ -45,17 +45,16 @@ export async function checkAdminCode(code) {
   }
 }
 
-// Сохраняем статус на КОНКРЕТНУЮ дату
-export async function saveStatus(dateStr, code, userData, absentPairs) {
+// Сохраняем объект статусов (например, { 1: "nb", 3: "excused" })
+export async function saveStatus(dateStr, code, userData, statuses) {
   await setDoc(doc(db, "attendance", dateStr, "marks", code), {
-    absent: absentPairs,
+    statuses: statuses,
     name: userData.name,
     idx: userData.idx,
     updatedAt: serverTimestamp()
   }, { merge: true });
 }
 
-// Подписка на изменения табеля на КОНКРЕТНУЮ дату
 export function subscribeToMarks(dateStr, callback) {
   const col = collection(db, "attendance", dateStr, "marks");
   return onSnapshot(col, (snap) => {
@@ -84,11 +83,9 @@ export async function saveScheduleToDB(scheduleData) {
 export async function fetchMonthAttendance(year, month) {
   const result = {};
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-  
   const promises = [];
   for (let day = 1; day <= daysInMonth; day++) {
-    const d = new Date(year, month, day);
-    const key = dateKey(d);
+    const key = dateKey(new Date(year, month, day));
     promises.push(
       getDocs(collection(db, "attendance", key, "marks")).then(snap => {
         const marks = {};
