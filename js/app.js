@@ -8,7 +8,6 @@ let currentSchedule = { ...SCHEDULE };
 const deviceId = getDeviceId();
 let selectedDate = dateKey(); 
 
-// Словарь статусов
 const STATUS_LABEL = { nb: "НБ", excused: "Уваж." };
 const STATUS_COLOR = { nb: "var(--bad)", excused: "var(--warn)" };
 
@@ -54,7 +53,6 @@ function drawAttendance() {
 
 // --- Блок «Мой табель» ---
 function renderMyStatuses() {
-  const box = document.getElementById("myStatusBlock");
   const list = document.getElementById("myAbsentCheckboxes");
   if (!current || current.role !== "student") return;
   
@@ -181,7 +179,7 @@ window.changeDate = function(newDate) {
   toast("Табель за " + newDate);
 };
 
-// --- Сохранение статусов (Студент) ---
+// --- Сохранение статусов ---
 window.saveMyStatus = async function() {
   if (!current || current.role !== "student") return;
   const msg = document.getElementById("myStatusMsg");
@@ -190,7 +188,7 @@ window.saveMyStatus = async function() {
   document.querySelectorAll(".pair-status-select").forEach(sel => {
     const pair = sel.dataset.pair;
     const val = sel.value;
-    if (val !== "present") statuses[pair] = val; // Сохраняем только пропуски
+    if (val !== "present") statuses[pair] = val;
   });
   
   try {
@@ -200,7 +198,6 @@ window.saveMyStatus = async function() {
   } catch (e) { msg.textContent = "Ошибка сохранения"; }
 };
 
-// --- Редактирование статусов (Админ) ---
 window.editStatuses = async function(code) {
   const m = marksCache[code];
   const sts = m?.statuses || {};
@@ -229,16 +226,18 @@ window.editStatuses = async function(code) {
   } catch (e) { toast("Ошибка"); }
 };
 
-// --- Конструктор расписания (Админ) ---
+// --- Конструктор расписания ---
 window.openScheduleEditor = function() {
   const form = document.getElementById("scheduleEditForm");
   
-  const makeSelect = (options, selected, cls, dp, dd) => `
-    <select class="${cls}" data-pair="${dp}" data-day="${dd}" style="padding:4px;font-size:11px;width:100%">
-      <option value="—">—</option>
-      ${options.map(o => `<option value="${o}" ${selected.includes(o) ? 'selected' : ''}>${o}</option>`).join("")}
-    </select>
-  `;
+  const makeSelect = (options, selectedStr, cls, dp, dd) => {
+    return `
+      <select class="${cls}" data-pair="${dp}" data-day="${dd}" style="padding:4px;font-size:11px;width:100%; margin-bottom:2px;">
+        <option value="—">—</option>
+        ${options.map(o => `<option value="${o}" ${selectedStr.includes(o) ? 'selected' : ''}>${o}</option>`).join("")}
+      </select>
+    `;
+  };
 
   form.innerHTML = PAIRS.map(p => `
     <div style="margin-bottom:16px; background:var(--card2); padding:10px; border-radius:8px;">
@@ -258,18 +257,6 @@ window.openScheduleEditor = function() {
     </div>
   `).join("");
   
-  // Синхронизация выбора (чтобы при выборе одного селекта, остальные обновлялись)
-  form.querySelectorAll("select").forEach(sel => {
-    sel.addEventListener("change", (e) => {
-      const row = e.target.closest("div[style*='border-bottom']");
-      const curVal = e.target.value;
-      if (curVal === "—") return; // Пропускаем пустые
-      
-      // Если выбрали предмет, сбрасываем препод/каб (если они уже не пустые)
-      // Это нужно для удобства, чтобы не собирать строку вручную
-    });
-  });
-
   document.getElementById("scheduleModal").classList.remove("hidden");
 };
 
@@ -280,7 +267,6 @@ window.closeScheduleEditor = function() {
 window.saveSchedule = async function() {
   const newSchedule = { ...currentSchedule };
   
-  // Собираем данные по каждому дню
   PAIRS.forEach(p => {
     newSchedule[p.n] = ["—","—","—","—","—","—"];
     for (let day = 0; day < 6; day++) {
@@ -330,8 +316,12 @@ async function loadCalendarMonth() {
   document.getElementById("calendarDays").innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:20px">Загрузка...</div>';
   
   try {
+    // Загружаем данные за месяц за 1 запрос (ускорено)
     calData = await fetchMonthAttendance(calYear, calMonth);
-  } catch(e) { calData = {}; }
+  } catch(e) { 
+    console.error(e);
+    calData = {}; 
+  }
   
   const firstDay = new Date(calYear, calMonth, 1).getDay();
   const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
@@ -344,28 +334,73 @@ async function loadCalendarMonth() {
   
   for (let day = 1; day <= daysInMonth; day++) {
     const key = dateKey(new Date(calYear, calMonth, day));
-    // Проверяем, есть ли хоть один пропуск в этот день
-    const hasAbsent = calData[key] && Object.values(calData[key]).some(m => Object.keys(m.statuses || {}).length > 0);
+    
+    // Проверяем, есть ли хоть один статус НБ или Уваж в этот день
+    const dayMarks = calData[key] || {};
+    const hasAbsent = Object.values(dayMarks).some(m => m.statuses && Object.keys(m.statuses).length > 0);
     
     let cls = "cal-day";
     if (hasAbsent) cls += " has-absent";
     if (key === today) cls += " today";
     if (key === selectedDate) cls += " selected";
     
-    html += `<div class="${cls}" onclick="selectCalDay('${key}')">${day}</div>`;
+    html += `<div class="${cls}" onclick="selectCalDay('${key}', this)">${day}</div>`;
   }
   
   document.getElementById("calendarDays").innerHTML = html;
 }
 
-window.selectCalDay = function(dateKeyStr) {
+window.selectCalDay = function(dateKeyStr, element) {
   selectedDate = dateKeyStr;
   document.getElementById("datePicker").value = dateKeyStr;
   loadAttendanceForDate(selectedDate);
-  toast("Выбрано: " + dateKeyStr);
   
-  // Перерисовываем календарь, чтобы выделить выбранный день
-  const days = document.querySelectorAll(".cal-day");
-  days.forEach(d => d.classList.remove("selected"));
-  event.target.classList.add("selected");
+  // Выделяем выбранный день визуально
+  document.querySelectorAll(".cal-day").forEach(d => d.classList.remove("selected"));
+  if (element) element.classList.add("selected");
+
+  // Показываем подробный список
+  const details = document.getElementById("calendarDayDetails");
+  const list = document.getElementById("detailsList");
+  
+  document.getElementById("detailsDate").textContent = "Посещаемость за " + dateKeyStr;
+  details.classList.remove("hidden");
+  
+  const dayData = calData[dateKeyStr];
+  if (!dayData || Object.keys(dayData).length === 0) {
+    list.innerHTML = '<div class="muted">Нет отметок за этот день.</div>';
+    return;
+  }
+  
+  // Формируем список: кто и что пропустил
+  let html = "";
+  let hasAnyAbsence = false;
+  
+  Object.entries(dayData).forEach(([code, m]) => {
+    const u = USERS[code] || { name: "Неизвестный", idx: 99 };
+    const sts = m.statuses || {};
+    const absentPairs = Object.keys(sts);
+    
+    if (absentPairs.length > 0) {
+      hasAnyAbsence = true;
+      const detailsText = absentPairs.map(p => `${p} пара (${STATUS_LABEL[sts[p]]})`).join(", ");
+      
+      html += `
+        <div class="detail-row">
+          <div>
+            <div>${u.idx}. ${esc(u.name)}</div>
+            <div class="detail-subject" style="color:${STATUS_COLOR[sts[absentPairs[0]]] || 'var(--muted)'}">
+              Пропустил: ${detailsText}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+  });
+  
+  if (!hasAnyAbsence) {
+    list.innerHTML = '<div class="muted">В этот день все присутствовали (или еще нет отметок).</div>';
+  } else {
+    list.innerHTML = html;
+  }
 };

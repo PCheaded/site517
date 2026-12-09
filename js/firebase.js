@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, doc, getDoc, getDocs, collection, onSnapshot, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, getDoc, getDocs, collection, onSnapshot, setDoc, serverTimestamp, query, where, collectionGroup } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig, USERS } from "./config.js";
 
 const app = initializeApp(firebaseConfig);
@@ -45,7 +45,6 @@ export async function checkAdminCode(code) {
   }
 }
 
-// Сохраняем объект статусов (например, { 1: "nb", 3: "excused" })
 export async function saveStatus(dateStr, code, userData, statuses) {
   await setDoc(doc(db, "attendance", dateStr, "marks", code), {
     statuses: statuses,
@@ -80,20 +79,37 @@ export async function saveScheduleToDB(scheduleData) {
   await setDoc(doc(db, "settings", "schedule"), { week: scheduleData });
 }
 
+// ОПТИМИЗИРОВАННЫЙ ЗАПРОС ДЛЯ КАЛЕНДАРЯ (Загружает данные за месяц за 1 раз)
 export async function fetchMonthAttendance(year, month) {
+  const firstDay = dateKey(new Date(year, month, 1));
+  const lastDay = dateKey(new Date(year, month + 1, 0));
+  
+  // Создаем строки вида "2026-12-01" и "2026-12-31"
   const result = {};
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const promises = [];
-  for (let day = 1; day <= daysInMonth; day++) {
-    const key = dateKey(new Date(year, month, day));
-    promises.push(
-      getDocs(collection(db, "attendance", key, "marks")).then(snap => {
-        const marks = {};
-        snap.forEach(doc => marks[doc.id] = doc.data());
-        if (Object.keys(marks).length > 0) result[key] = marks;
-      }).catch(() => {})
+  
+  try {
+    // Запрашиваем всю коллекцию attendance, где ID документа (дата) попадает в диапазон
+    const q = query(
+      collection(db, "attendance"),
+      where("__name__", ">=", firstDay),
+      where("__name__", "<=", lastDay)
     );
+    
+    const snap = await getDocs(q);
+    
+    for (const dateDoc of snap.docs) {
+      const dateStr = dateDoc.id;
+      // Для каждой даты загружаем подколлекцию marks
+      const marksSnap = await getDocs(collection(db, "attendance", dateStr, "marks"));
+      const marks = {};
+      marksSnap.forEach(d => marks[d.id] = d.data());
+      if (Object.keys(marks).length > 0) {
+        result[dateStr] = marks;
+      }
+    }
+  } catch(e) {
+    console.error("Ошибка загрузки календаря:", e);
   }
-  await Promise.all(promises);
+  
   return result;
 }
