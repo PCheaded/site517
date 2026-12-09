@@ -5,7 +5,6 @@ import { firebaseConfig, USERS } from "./config.js";
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
 
-// Генерация уникального ID для устройства
 export function getDeviceId() {
   let id = localStorage.getItem("device_id");
   if (!id) {
@@ -15,7 +14,7 @@ export function getDeviceId() {
   return id;
 }
 
-export function todayKey(date = new Date()) {
+export function dateKey(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
 }
 
@@ -46,8 +45,8 @@ export async function checkAdminCode(code) {
   }
 }
 
-export async function saveStatus(code, userData, absentPairs) {
-  const dateStr = todayKey();
+// Сохраняем статус на КОНКРЕТНУЮ дату
+export async function saveStatus(dateStr, code, userData, absentPairs) {
   await setDoc(doc(db, "attendance", dateStr, "marks", code), {
     absent: absentPairs,
     name: userData.name,
@@ -56,8 +55,9 @@ export async function saveStatus(code, userData, absentPairs) {
   }, { merge: true });
 }
 
-export function subscribeToMarks(callback) {
-  const col = collection(db, "attendance", todayKey(), "marks");
+// Подписка на изменения табеля на КОНКРЕТНУЮ дату
+export function subscribeToMarks(dateStr, callback) {
+  const col = collection(db, "attendance", dateStr, "marks");
   return onSnapshot(col, (snap) => {
     const marks = {};
     snap.forEach(d => marks[d.id] = d.data());
@@ -88,7 +88,7 @@ export async function fetchMonthAttendance(year, month) {
   const promises = [];
   for (let day = 1; day <= daysInMonth; day++) {
     const d = new Date(year, month, day);
-    const key = todayKey(d);
+    const key = dateKey(d);
     promises.push(
       getDocs(collection(db, "attendance", key, "marks")).then(snap => {
         const marks = {};

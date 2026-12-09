@@ -1,11 +1,12 @@
 import { USERS, PAIRS, SCHEDULE } from "./config.js";
-import { getDeviceId, isStudentTaken, bindStudentToDevice, checkAdminCode, saveStatus, subscribeToMarks, getScheduleFromDB, saveScheduleToDB, fetchMonthAttendance, todayKey } from "./firebase.js";
+import { getDeviceId, isStudentTaken, bindStudentToDevice, checkAdminCode, saveStatus, subscribeToMarks, getScheduleFromDB, saveScheduleToDB, fetchMonthAttendance, dateKey } from "./firebase.js";
 
 let current = null; 
 let marksCache = {}; 
 let unsub = null; 
 let currentSchedule = { ...SCHEDULE }; 
 const deviceId = getDeviceId();
+let selectedDate = dateKey(); // Текущая выбранная дата (по умолчанию сегодня)
 
 function toast(t) {
   const el = document.getElementById("toast");
@@ -63,11 +64,14 @@ function renderMyAbsentCheckboxes() {
   `).join("");
 }
 
-// --- Инициализация и проверка сессии ---
+// --- Инициализация ---
 document.addEventListener("DOMContentLoaded", async () => {
   const sel = document.getElementById("studentSelect");
   const sortedUsers = Object.entries(USERS).sort((a, b) => a[1].idx - b[1].idx);
   sel.innerHTML = '<option value="">-- Выберите свою фамилию --</option>' + sortedUsers.map(([code, u]) => `<option value="${code}">${u.idx}. ${u.name}</option>`).join("");
+
+  // Устанавливаем сегодняшнюю дату в инпут по умолчанию
+  document.getElementById("datePicker").value = selectedDate;
 
   const savedUserCode = localStorage.getItem("logged_user_code");
   if (savedUserCode && USERS[savedUserCode]) {
@@ -81,12 +85,17 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (dbSchedule) currentSchedule = dbSchedule;
   renderSchedule();
   
-  unsub = subscribeToMarks(marks => {
+  loadAttendanceForDate(selectedDate);
+});
+
+function loadAttendanceForDate(dateStr) {
+  if (unsub) unsub(); // Отписываемся от предыдущей даты
+  unsub = subscribeToMarks(dateStr, marks => {
     marksCache = marks;
     drawAttendance();
     if (current && current.role === "student") renderMyAbsentCheckboxes();
   });
-});
+}
 
 function showUserPanel() {
   document.getElementById("loginScreen").classList.add("hidden");
@@ -97,7 +106,6 @@ function showUserPanel() {
   if (current.role === "student") {
     document.getElementById("myStatusBlock").classList.remove("hidden");
     renderMyAbsentCheckboxes();
-    // Кнопка выхода скрыта
   } else {
     document.getElementById("logoutBtn").classList.remove("hidden");
     document.getElementById("editScheduleBtn").classList.remove("hidden");
@@ -164,7 +172,14 @@ window.logout = function() {
   drawAttendance();
 };
 
-// --- Остальные функции (без изменений) ---
+// --- Изменение даты ---
+window.changeDate = function(newDate) {
+  selectedDate = newDate;
+  loadAttendanceForDate(selectedDate);
+  toast("Табель загружен за " + newDate);
+};
+
+// --- Сохранение ---
 window.saveMyStatus = async function() {
   if (!current || current.role !== "student") return;
   const msg = document.getElementById("myStatusMsg");
@@ -175,7 +190,7 @@ window.saveMyStatus = async function() {
   });
   
   try {
-    await saveStatus(current.code, current, absentPairs);
+    await saveStatus(selectedDate, current.code, current, absentPairs);
     msg.textContent = "Сохранено";
     toast("Отметки сохранены");
   } catch (e) { console.error(e); msg.textContent = "Ошибка сохранения"; }
@@ -194,11 +209,12 @@ window.editAbsent = async function(code) {
     
   try {
     const user = USERS[code] || { name: "Неизвестный", idx: 99 };
-    await saveStatus(code, user, arr);
+    await saveStatus(selectedDate, code, user, arr);
     toast("Сохранено");
   } catch (e) { console.error(e); toast("Ошибка сохранения"); }
 };
 
+// --- Расписание ---
 window.openScheduleEditor = function() {
   const form = document.getElementById("scheduleEditForm");
   form.innerHTML = PAIRS.map(p => `
@@ -239,6 +255,7 @@ window.saveSchedule = async function() {
   } catch (e) { console.error(e); toast("Ошибка сохранения расписания"); }
 };
 
+// --- Календарь ---
 let calYear = new Date().getFullYear();
 let calMonth = new Date().getMonth();
 let calData = {};
@@ -268,16 +285,17 @@ async function loadCalendarMonth() {
   let html = "";
   for (let i = 0; i < startOffset; i++) html += '<div class="cal-day empty"></div>';
   
-  const today = todayKey();
+  const today = dateKey();
   
   for (let day = 1; day <= daysInMonth; day++) {
     const d = new Date(calYear, calMonth, day);
-    const key = todayKey(d);
+    const key = dateKey(d);
     const hasAbsent = calData[key] && Object.values(calData[key]).some(m => (m.absent || []).length > 0);
     
     let cls = "cal-day";
     if (hasAbsent) cls += " has-absent";
     if (key === today) cls += " today";
+    if (key === selectedDate) cls += " selected";
     
     html += `<div class="${cls}" onclick="selectCalDay('${key}')">${day}</div>`;
   }
@@ -285,14 +303,20 @@ async function loadCalendarMonth() {
   document.getElementById("calendarDays").innerHTML = html;
 }
 
-window.selectCalDay = function(dateKey) {
+window.selectCalDay = function(dateKeyStr) {
+  // Устанавливаем выбранную дату в интерфейсе
+  selectedDate = dateKeyStr;
+  document.getElementById("datePicker").value = dateKeyStr;
+  loadAttendanceForDate(selectedDate);
+
+  // Показываем детали в календаре
   const details = document.getElementById("calendarDayDetails");
   const list = document.getElementById("detailsList");
   
-  document.getElementById("detailsDate").textContent = dateKey;
+  document.getElementById("detailsDate").textContent = dateKeyStr;
   details.classList.remove("hidden");
   
-  const dayData = calData[dateKey];
+  const dayData = calData[dateKeyStr];
   if (!dayData || Object.keys(dayData).length === 0) {
     list.innerHTML = '<div class="muted">Нет отметок за этот день.</div>';
     return;
