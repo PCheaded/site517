@@ -5,15 +5,40 @@ import { firebaseConfig, USERS } from "./config.js";
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
 
+// Генерация уникального ID для устройства
+export function getDeviceId() {
+  let id = localStorage.getItem("device_id");
+  if (!id) {
+    id = "dev_" + Math.random().toString(36).substr(2, 9) + Date.now().toString(36);
+    localStorage.setItem("device_id", id);
+  }
+  return id;
+}
+
 export function todayKey(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
 }
 
-export async function checkUserCode(code) {
+export async function isStudentTaken(code, deviceId) {
+  try {
+    const snap = await getDoc(doc(db, "devices", code));
+    if (!snap.exists()) return false; 
+    return snap.data().deviceId !== deviceId; 
+  } catch (e) {
+    console.error("Ошибка проверки устройства:", e);
+    return false;
+  }
+}
+
+export async function bindStudentToDevice(code, deviceId) {
+  await setDoc(doc(db, "devices", code), { deviceId, boundAt: serverTimestamp() });
+}
+
+export async function checkAdminCode(code) {
   try {
     const snap = await getDoc(doc(db, "users", code));
-    if (snap.exists()) return { code, ...snap.data() };
-    if (USERS[code]) return { code, ...USERS[code] };
+    if (snap.exists() && snap.data().role === "admin") return { code, ...snap.data() };
+    if (USERS[code] && USERS[code].role === "admin") return { code, ...USERS[code] };
     return null;
   } catch (e) {
     console.error("Ошибка проверки кода:", e);
@@ -21,7 +46,6 @@ export async function checkUserCode(code) {
   }
 }
 
-// Сохраняем массив пропущенных пар (например, [1, 3])
 export async function saveStatus(code, userData, absentPairs) {
   const dateStr = todayKey();
   await setDoc(doc(db, "attendance", dateStr, "marks", code), {
@@ -43,7 +67,6 @@ export function subscribeToMarks(callback) {
   });
 }
 
-// --- Работа с расписанием ---
 export async function getScheduleFromDB() {
   try {
     const snap = await getDoc(doc(db, "settings", "schedule"));
@@ -58,7 +81,6 @@ export async function saveScheduleToDB(scheduleData) {
   await setDoc(doc(db, "settings", "schedule"), { week: scheduleData });
 }
 
-// --- Загрузка данных для календаря (все дни месяца) ---
 export async function fetchMonthAttendance(year, month) {
   const result = {};
   const daysInMonth = new Date(year, month + 1, 0).getDate();

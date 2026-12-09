@@ -1,10 +1,11 @@
 import { USERS, PAIRS, SCHEDULE } from "./config.js";
-import { checkUserCode, saveStatus, subscribeToMarks, getScheduleFromDB, saveScheduleToDB, fetchMonthAttendance, todayKey } from "./firebase.js";
+import { getDeviceId, isStudentTaken, bindStudentToDevice, checkAdminCode, saveStatus, subscribeToMarks, getScheduleFromDB, saveScheduleToDB, fetchMonthAttendance, todayKey } from "./firebase.js";
 
 let current = null; 
 let marksCache = {}; 
 let unsub = null; 
 let currentSchedule = { ...SCHEDULE }; 
+const deviceId = getDeviceId();
 
 function toast(t) {
   const el = document.getElementById("toast");
@@ -13,6 +14,7 @@ function toast(t) {
 }
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
+// --- Рендер интерфейса ---
 function renderSchedule() {
   document.querySelector("#scheduleTable tbody").innerHTML = PAIRS.map(p => `
     <tr><th>${p.n}<span class="time">${p.time}</span></th>
@@ -61,7 +63,20 @@ function renderMyAbsentCheckboxes() {
   `).join("");
 }
 
+// --- Инициализация и проверка сессии ---
 document.addEventListener("DOMContentLoaded", async () => {
+  const sel = document.getElementById("studentSelect");
+  const sortedUsers = Object.entries(USERS).sort((a, b) => a[1].idx - b[1].idx);
+  sel.innerHTML = '<option value="">-- Выберите свою фамилию --</option>' + sortedUsers.map(([code, u]) => `<option value="${code}">${u.idx}. ${u.name}</option>`).join("");
+
+  const savedUserCode = localStorage.getItem("logged_user_code");
+  if (savedUserCode && USERS[savedUserCode]) {
+    current = { code: savedUserCode, ...USERS[savedUserCode] };
+    showUserPanel();
+  } else {
+    document.getElementById("loginScreen").classList.remove("hidden");
+  }
+
   const dbSchedule = await getScheduleFromDB();
   if (dbSchedule) currentSchedule = dbSchedule;
   renderSchedule();
@@ -73,46 +88,83 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 });
 
-// === ЛОГИКА ИНТЕРФЕЙСА ===
-window.login = async function() {
+function showUserPanel() {
+  document.getElementById("loginScreen").classList.add("hidden");
+  document.getElementById("userCard").classList.remove("hidden");
+  document.getElementById("whoami").textContent = current.name;
+  document.getElementById("roleBadge").textContent = current.role === "admin" ? "админ" : "студент";
+  
+  if (current.role === "student") {
+    document.getElementById("myStatusBlock").classList.remove("hidden");
+    renderMyAbsentCheckboxes();
+    // Кнопка выхода скрыта
+  } else {
+    document.getElementById("logoutBtn").classList.remove("hidden");
+    document.getElementById("editScheduleBtn").classList.remove("hidden");
+  }
+  drawAttendance();
+}
+
+// --- Логика входа ---
+window.loginStudent = async function() {
+  const code = document.getElementById("studentSelect").value;
+  const msg = document.getElementById("loginMsg");
+  if (!code) { msg.textContent = "Выберите себя из списка"; return; }
+  
+  msg.textContent = "Проверяем устройство...";
+  
+  try {
+    const taken = await isStudentTaken(code, deviceId);
+    if (taken) {
+      msg.textContent = "Этот аккаунт уже привязан к другому устройству.";
+      return;
+    }
+    
+    await bindStudentToDevice(code, deviceId);
+    localStorage.setItem("logged_user_code", code);
+    
+    current = { code, ...USERS[code] };
+    msg.textContent = "";
+    showUserPanel();
+    toast("Вход выполнен");
+  } catch (e) {
+    console.error(e);
+    msg.textContent = "Ошибка сети. Попробуйте еще раз.";
+  }
+};
+
+window.loginAdmin = async function() {
   const code = document.getElementById("codeInput").value.trim().toUpperCase();
   const msg = document.getElementById("loginMsg");
   if (code.length !== 4) { msg.textContent = "Код из 4 символов"; return; }
   
   msg.textContent = "Проверяем...";
-  const u = await checkUserCode(code);
-  if (!u) { msg.textContent = "Неверный код"; return; }
+  const u = await checkAdminCode(code);
+  if (!u) { msg.textContent = "Неверный код или нет прав"; return; }
   
   current = { code, ...u };
+  localStorage.setItem("logged_user_code", code); 
   msg.textContent = "";
-  document.getElementById("loginCard").classList.add("hidden");
-  document.getElementById("userCard").classList.remove("hidden");
-  document.getElementById("whoami").textContent = u.name;
-  document.getElementById("roleBadge").textContent = u.role === "admin" ? "админ" : "студент";
-  
-  if (u.role === "student") {
-    document.getElementById("myStatusBlock").classList.remove("hidden");
-    renderMyAbsentCheckboxes();
-  }
-  
-  if (u.role === "admin") {
-    document.getElementById("editScheduleBtn").classList.remove("hidden");
-  }
-  
-  drawAttendance();
+  showUserPanel();
+  toast("Вход выполнен");
 };
 
 window.logout = function() {
+  if (current.role !== "admin") return;
+  
+  localStorage.removeItem("logged_user_code");
   current = null;
   document.getElementById("userCard").classList.add("hidden");
-  document.getElementById("loginCard").classList.remove("hidden");
+  document.getElementById("loginScreen").classList.remove("hidden");
   document.getElementById("codeInput").value = "";
   document.getElementById("loginMsg").textContent = "";
   document.getElementById("myStatusBlock").classList.add("hidden");
   document.getElementById("editScheduleBtn").classList.add("hidden");
+  document.getElementById("logoutBtn").classList.add("hidden");
   drawAttendance();
 };
 
+// --- Остальные функции (без изменений) ---
 window.saveMyStatus = async function() {
   if (!current || current.role !== "student") return;
   const msg = document.getElementById("myStatusMsg");
@@ -187,7 +239,6 @@ window.saveSchedule = async function() {
   } catch (e) { console.error(e); toast("Ошибка сохранения расписания"); }
 };
 
-// === КАЛЕНДАРЬ ===
 let calYear = new Date().getFullYear();
 let calMonth = new Date().getMonth();
 let calData = {};

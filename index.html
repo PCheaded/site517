@@ -12,14 +12,30 @@
 <h1>517 группа</h1>
 <p class="muted">Расписание и табель посещаемости</p>
 
-<!-- ВХОД -->
-<div id="loginCard" class="card">
-  <h2 style="margin-top:0">Вход по коду</h2>
-  <div class="row">
-    <input id="codeInput" maxlength="4" placeholder="4 символа" autocomplete="off" style="text-transform:uppercase;flex:1;min-width:120px">
-    <button class="btn-primary" onclick="login()">Войти</button>
+<!-- ЭКРАН ВХОДА -->
+<div id="loginScreen" class="card">
+  <h2 style="margin-top:0">Вход</h2>
+  
+  <!-- Блок для студентов -->
+  <div style="margin-bottom:20px;">
+    <p class="muted">Выберите себя из списка. <b>Внимание:</b> выбранный аккаунт привяжется к этому устройству навсегда.</p>
+    <select id="studentSelect" style="width:100%; margin-bottom:10px;">
+      <option value="">-- Выберите свою фамилию --</option>
+    </select>
+    <button class="btn-primary" onclick="loginStudent()" style="width:100%">Войти как студент</button>
   </div>
-  <p id="loginMsg" class="muted" style="margin:10px 0 0"></p>
+
+  <hr style="border-color:var(--line); margin:20px 0;">
+
+  <!-- Блок для админов -->
+  <div>
+    <p class="muted">Вход для администраторов</p>
+    <div class="row">
+      <input id="codeInput" maxlength="4" placeholder="Код админа" autocomplete="off" style="text-transform:uppercase;flex:1;min-width:120px">
+      <button class="btn-primary" onclick="loginAdmin()">Войти</button>
+    </div>
+  </div>
+  <p id="loginMsg" class="muted" style="margin:10px 0 0; color:var(--bad)"></p>
 </div>
 
 <!-- ПАНЕЛЬ ПОЛЬЗОВАТЕЛЯ -->
@@ -29,7 +45,7 @@
       <div id="whoami" style="font-weight:600"></div>
       <span id="roleBadge" class="badge">студент</span>
     </div>
-    <button class="btn-ghost" onclick="logout()">Выйти</button>
+    <button id="logoutBtn" class="btn-ghost hidden" onclick="logout()">Выйти</button>
   </div>
   
   <div id="myStatusBlock" class="hidden" style="margin-top:12px">
